@@ -22,6 +22,9 @@ public class KickGatewayDbContext : DbContext
     public DbSet<TwitchBotAccount> TwitchBotAccounts => Set<TwitchBotAccount>();
     public DbSet<ReceivedTwitchEvent> ReceivedTwitchEvents => Set<ReceivedTwitchEvent>();
 
+    // Inbox days exported to the off-site archive (SFTP) before the retention purge deleted them.
+    public DbSet<InboxArchiveDay> InboxArchiveDays => Set<InboxArchiveDay>();
+
     // Chat-analytics read model (projected from ReceivedWebhooks + ReceivedRealtimeEvents by the Api).
     public DbSet<ChatMessageRecord> ChatMessages => Set<ChatMessageRecord>();
     public DbSet<ChatMention> ChatMentions => Set<ChatMention>();
@@ -136,6 +139,11 @@ public class KickGatewayDbContext : DbContext
             b.HasIndex(x => x.BroadcasterLogin);
         });
 
+        modelBuilder.Entity<InboxArchiveDay>(b =>
+        {
+            b.HasKey(x => new { x.Inbox, x.Day });
+        });
+
         modelBuilder.Entity<AdminUser>(b =>
         {
             b.HasKey(x => x.Id);
@@ -194,20 +202,31 @@ public class KickGatewayDbContext : DbContext
             // sits right after the equality column of each index - without it each row costs a key lookup into
             // the clustered index and the aggregates fall back to scanning the table. Changes to these indexes
             // ship as idempotent SQL (see migration AddPlatformToAnalyticsIndexes), built by hand on prod first.
+            // The table and every index are PAGE-compressed (46 -> 14 GB on prod, 2026-11-28): the read model keeps
+            // the whole history and grows forever. EF can declare that for the nonclustered indexes only; the
+            // clustered PK (the table's data) is compressed by migration CompressChatMessagesAddInboxArchive, so a future
+            // migration that rebuilds PK_ChatMessages must keep DATA_COMPRESSION = PAGE by hand.
             // Channel windows (overview, graph, transcript); counts of replies / distinct chatters covered.
             b.HasIndex(x => new { x.ChannelSlug, x.Platform, x.CreatedAt })
-                .IncludeProperties(x => new { x.SenderUserId, x.ReplyToMessageId, x.ReplyToUserId });
+                .IncludeProperties(x => new { x.SenderUserId, x.ReplyToMessageId, x.ReplyToUserId })
+                .UseDataCompression(DataCompressionType.Page);
             // Per-chatter aggregates inside a channel (first seen, new vs returning).
-            b.HasIndex(x => new { x.ChannelSlug, x.Platform, x.SenderUserId, x.CreatedAt });
+            b.HasIndex(x => new { x.ChannelSlug, x.Platform, x.SenderUserId, x.CreatedAt })
+                .UseDataCompression(DataCompressionType.Page);
             // Per-chatter profile across channels (+ "latest username of id" covered).
-            b.HasIndex(x => new { x.SenderUserId, x.Platform, x.CreatedAt }).IncludeProperties(x => new { x.SenderUsername, x.ChannelSlug });
+            b.HasIndex(x => new { x.SenderUserId, x.Platform, x.CreatedAt }).IncludeProperties(x => new { x.SenderUsername, x.ChannelSlug })
+                .UseDataCompression(DataCompressionType.Page);
             // Replies received.
-            b.HasIndex(x => new { x.ReplyToUserId, x.Platform, x.CreatedAt });
-            b.HasIndex(x => x.ReplyToMessageId);
+            b.HasIndex(x => new { x.ReplyToUserId, x.Platform, x.CreatedAt })
+                .UseDataCompression(DataCompressionType.Page);
+            b.HasIndex(x => x.ReplyToMessageId)
+                .UseDataCompression(DataCompressionType.Page);
             // Username → user id resolution (projector + analytics) and search (covered, latest-first per name).
-            b.HasIndex(x => new { x.SenderUsername, x.Platform, x.CreatedAt }).IncludeProperties(x => x.SenderUserId);
+            b.HasIndex(x => new { x.SenderUsername, x.Platform, x.CreatedAt }).IncludeProperties(x => x.SenderUserId)
+                .UseDataCompression(DataCompressionType.Page);
             // Cross-channel windows: channel list, oldest/newest message in /status.
-            b.HasIndex(x => x.CreatedAt).IncludeProperties(x => new { x.Platform, x.ChannelSlug, x.SenderUserId });
+            b.HasIndex(x => x.CreatedAt).IncludeProperties(x => new { x.Platform, x.ChannelSlug, x.SenderUserId })
+                .UseDataCompression(DataCompressionType.Page);
             b.HasMany(x => x.Mentions)
                 .WithOne(x => x.Message)
                 .HasForeignKey(x => x.MessageId)

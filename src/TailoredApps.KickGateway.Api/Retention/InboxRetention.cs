@@ -32,7 +32,8 @@ public sealed class InboxRetentionOptions
 /// <c>ReceivedTwitchEvents</c>). They hold the verbatim payloads, are only needed for dedupe (minutes) and
 /// as the source of the chat read model, and were 60 % of the prod database. A row the projector has
 /// not consumed yet is never deleted: when the projector reads an inbox, the cutoff is clamped to that
-/// inbox's checkpoint, and an inbox it reads but has no checkpoint for is left alone.
+/// inbox's checkpoint, and an inbox it reads but has no checkpoint for is left alone. With <c>InboxArchive</c> on,
+/// every day is copied off-site first and the purge stops at the last archived midnight (<see cref="InboxArchiver"/>).
 /// </summary>
 public static class InboxRetention
 {
@@ -48,10 +49,12 @@ public static class InboxRetention
     }
 
     /// <summary>One purge run over every inbox.</summary>
+    /// <param name="archiver">When set, each inbox's days before the cutoff are archived first and the purge stops at
+    /// the last archived midnight (<see cref="InboxArchiver.ArchiveThroughAsync"/>).</param>
     /// <returns>Rows deleted per inbox.</returns>
     public static async Task<IReadOnlyDictionary<string, long>> PurgeAsync(
         Func<KickGatewayDbContext> openDb, InboxRetentionOptions retention, ChatAnalyticsOptions.ProjectionOptions projection,
-        DateTime now, CancellationToken ct)
+        DateTime now, CancellationToken ct, InboxArchiver? archiver = null)
     {
         var batch = Math.Clamp(retention.BatchSize, 100, 4000);
         var pause = TimeSpan.FromMilliseconds(Math.Max(0, retention.PauseMilliseconds));
@@ -63,14 +66,20 @@ public static class InboxRetention
         DateTime? CutoffFor(bool projected, string name) =>
             Cutoff(now, retention.Days, projection.Enabled && projected, checkpoints.GetValueOrDefault(name));
 
+        async Task<long> PurgeInboxAsync(string inbox, DateTime? cutoff, Func<KickGatewayDbContext, DateTime, int, Task<int>> deleteBatch)
+        {
+            if (cutoff is { } c && archiver is not null) cutoff = await archiver.ArchiveThroughAsync(inbox, c, ct);
+            return await DrainAsync(openDb, cutoff, batch, pause, deleteBatch, ct);
+        }
+
         var deleted = new Dictionary<string, long>(StringComparer.Ordinal)
         {
-            ["webhooks"] = await DrainAsync(openDb, CutoffFor(true, ChatProjector.WebhookCheckpoint), batch, pause,
-                (db, c, n) => db.ReceivedWebhooks.Where(x => x.ReceivedAt < c).Take(n).ExecuteDeleteAsync(ct), ct),
-            ["realtime"] = await DrainAsync(openDb, CutoffFor(projection.IncludeRealtime, ChatProjector.RealtimeCheckpoint), batch, pause,
-                (db, c, n) => db.ReceivedRealtimeEvents.Where(x => x.ReceivedAt < c).Take(n).ExecuteDeleteAsync(ct), ct),
-            ["twitch"] = await DrainAsync(openDb, CutoffFor(projection.IncludeTwitch, ChatProjector.TwitchCheckpoint), batch, pause,
-                (db, c, n) => db.ReceivedTwitchEvents.Where(x => x.ReceivedAt < c).Take(n).ExecuteDeleteAsync(ct), ct),
+            ["webhooks"] = await PurgeInboxAsync(InboxArchiver.Webhooks, CutoffFor(true, ChatProjector.WebhookCheckpoint),
+                (db, c, n) => db.ReceivedWebhooks.Where(x => x.ReceivedAt < c).Take(n).ExecuteDeleteAsync(ct)),
+            ["realtime"] = await PurgeInboxAsync(InboxArchiver.Realtime, CutoffFor(projection.IncludeRealtime, ChatProjector.RealtimeCheckpoint),
+                (db, c, n) => db.ReceivedRealtimeEvents.Where(x => x.ReceivedAt < c).Take(n).ExecuteDeleteAsync(ct)),
+            ["twitch"] = await PurgeInboxAsync(InboxArchiver.Twitch, CutoffFor(projection.IncludeTwitch, ChatProjector.TwitchCheckpoint),
+                (db, c, n) => db.ReceivedTwitchEvents.Where(x => x.ReceivedAt < c).Take(n).ExecuteDeleteAsync(ct)),
         };
         return deleted;
     }
@@ -98,8 +107,11 @@ public static class InboxRetention
 public sealed class InboxRetentionService(
     IServiceScopeFactory scopes,
     IOptions<InboxRetentionOptions> retention,
+    IOptions<InboxArchiveOptions> archive,
     IOptions<ChatAnalyticsOptions> analytics,
-    ILogger<InboxRetentionService> log) : BackgroundService
+    IInboxArchiveSink archiveSink,
+    ILogger<InboxRetentionService> log,
+    ILogger<InboxArchiver> archiveLog) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -109,6 +121,10 @@ public sealed class InboxRetentionService(
             log.LogInformation("Inbox retention disabled (InboxRetention:Enabled=false)");
             return;
         }
+        var archiving = archive.Value.Enabled;
+        if (archiving)
+            log.LogInformation("Inbox archive on: every inbox day goes to sftp://{Host}:{Port}{Directory} before it is deleted",
+                archive.Value.Host, archive.Value.Port, archive.Value.RemoteDirectory);
 
         // Let the Api finish starting (migrations, projector warm-up) before the first run.
         if (!await DelayAsync(TimeSpan.FromMinutes(1), ct)) return;
@@ -121,7 +137,8 @@ public sealed class InboxRetentionService(
                 await using var scope = scopes.CreateAsyncScope();
                 var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<KickGatewayDbContext>>();
                 var started = DateTime.UtcNow;
-                var deleted = await InboxRetention.PurgeAsync(factory.CreateDbContext, o, analytics.Value.Projection, started, ct);
+                var archiver = archiving ? new InboxArchiver(factory.CreateDbContext, archiveSink, archiveLog) : null;
+                var deleted = await InboxRetention.PurgeAsync(factory.CreateDbContext, o, analytics.Value.Projection, started, ct, archiver);
                 log.LogInformation(
                     "Inbox retention ({Days} d): deleted {Webhooks} webhook, {Realtime} realtime, {Twitch} twitch rows in {Elapsed}",
                     Math.Max(1, o.Days), deleted["webhooks"], deleted["realtime"], deleted["twitch"], DateTime.UtcNow - started);
