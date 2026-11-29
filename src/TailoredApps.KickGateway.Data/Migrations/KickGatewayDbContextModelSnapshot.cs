@@ -17,7 +17,7 @@ namespace TailoredApps.KickGateway.Api.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.14")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -413,25 +413,35 @@ namespace TailoredApps.KickGateway.Api.Data.Migrations
 
                     b.HasIndex("CreatedAt");
 
+                    SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex("CreatedAt"), DataCompressionType.Page);
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("CreatedAt"), new[] { "Platform", "ChannelSlug", "SenderUserId" });
 
                     b.HasIndex("ReplyToMessageId");
 
+                    SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex("ReplyToMessageId"), DataCompressionType.Page);
+
                     b.HasIndex("ChannelSlug", "Platform", "CreatedAt");
 
+                    SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex("ChannelSlug", "Platform", "CreatedAt"), DataCompressionType.Page);
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("ChannelSlug", "Platform", "CreatedAt"), new[] { "SenderUserId", "ReplyToMessageId", "ReplyToUserId" });
 
                     b.HasIndex("ReplyToUserId", "Platform", "CreatedAt");
 
+                    SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex("ReplyToUserId", "Platform", "CreatedAt"), DataCompressionType.Page);
+
                     b.HasIndex("SenderUserId", "Platform", "CreatedAt");
 
+                    SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex("SenderUserId", "Platform", "CreatedAt"), DataCompressionType.Page);
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("SenderUserId", "Platform", "CreatedAt"), new[] { "SenderUsername", "ChannelSlug" });
 
                     b.HasIndex("SenderUsername", "Platform", "CreatedAt");
 
+                    SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex("SenderUsername", "Platform", "CreatedAt"), DataCompressionType.Page);
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("SenderUsername", "Platform", "CreatedAt"), new[] { "SenderUserId" });
 
                     b.HasIndex("ChannelSlug", "Platform", "SenderUserId", "CreatedAt");
+
+                    SqlServerIndexBuilderExtensions.UseDataCompression(b.HasIndex("ChannelSlug", "Platform", "SenderUserId", "CreatedAt"), DataCompressionType.Page);
 
                     b.ToTable("ChatMessages");
                 });
@@ -518,6 +528,39 @@ namespace TailoredApps.KickGateway.Api.Data.Migrations
                     b.HasIndex("UserId", "Platform", "OccurredAt");
 
                     b.ToTable("ChatterEvents");
+                });
+
+            modelBuilder.Entity("TailoredApps.KickGateway.Api.Data.InboxArchiveDay", b =>
+                {
+                    b.Property<string>("Inbox")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("ArchivedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("Bytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("RemotePath")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.Property<long>("Rows")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.HasKey("Inbox", "Day");
+
+                    b.ToTable("InboxArchiveDays");
                 });
 
             modelBuilder.Entity("TailoredApps.KickGateway.Api.Data.KickBroadcasterAccount", b =>

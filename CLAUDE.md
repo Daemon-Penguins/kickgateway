@@ -230,7 +230,7 @@ Status: actively developed.
   `ChatProjectionService` tails both inboxes (`ReceivedWebhooks.RawBody`,
   `ReceivedRealtimeEvents.RawData`) with keyset checkpoints (`AnalyticsCheckpoints`)
   into `ChatMessages` / `ChatMentions` / `ChatterEvents`; the ingest hot paths never
-  write them. The inboxes are purged after `InboxRetention:Days` (default 7, `InboxRetentionService`, never ahead of a checkpoint), so the read model is the only long-term copy: a rebuild replays just that window - never clear the whole read model on prod (`docs/CHAT-ANALYTICS.md`).
+  write them. The inboxes are purged after `InboxRetention:Days` (default 7, `InboxRetentionService`, never ahead of a checkpoint; with `InboxArchive:Enabled` each UTC day goes to the NAS as gzip NDJSON over SFTP first and the purge stops at the last archived midnight - `docs/INBOX-ARCHIVE.md`), so the read model is the only long-term copy in the database: a rebuild replays just that window - never clear the whole read model on prod (`docs/CHAT-ANALYTICS.md`).
   Chat from both transports merges on Kick's message id (plus a sender+content±5 s
   guard); for channels with an enabled webhook broadcaster, webhooks are authoritative
   for non-chat events and Pusher only adds realtime-only kinds (deletions, unbans).
@@ -249,6 +249,8 @@ Status: actively developed.
   `LiveTranscripts` carries it right after its equality column: without it each row in a window
   is a key lookup and the aggregates scan the table (the `AddTwitchGateway` migration added the
   column but not to the indexes; channel_overview scanned all of `ChatMessages` until 2026-11-06).
+  `ChatMessages` is PAGE-compressed, the table and every index (46 -> 14 GB, 2026-11-28): a new index there
+  takes `.UseDataCompression(DataCompressionType.Page)`, and a rebuilt PK keeps `DATA_COMPRESSION = PAGE` by hand.
   Index changes on these tables ship as an idempotent migration (`IF NOT EXISTS` by EF's default
   name) plus a hand-run script in `deploy/sql/` (ONLINE where the edition allows), run on prod
   before the deploy - the Api applies migrations at startup. The

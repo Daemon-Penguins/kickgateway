@@ -49,6 +49,15 @@ services:
       - Analytics__ApiKey=${ANALYTICS_API_KEY:-}
       # Inbox purge: Received* rows older than this many days (never ahead of the analytics projector).
       - InboxRetention__Days=${INBOX_RETENTION_DAYS:-7}
+      # Off-site copy of each inbox day before the purge (SFTP to the NAS over WireGuard, docs/INBOX-ARCHIVE.md). Off when empty.
+      - InboxArchive__Enabled=${INBOX_ARCHIVE_ENABLED:-false}
+      - InboxArchive__Host=${INBOX_ARCHIVE_HOST:-}
+      - InboxArchive__Port=${INBOX_ARCHIVE_PORT:-22}
+      - InboxArchive__Username=${INBOX_ARCHIVE_USERNAME:-}
+      - InboxArchive__Password=${INBOX_ARCHIVE_PASSWORD:-}
+      - InboxArchive__PrivateKeyBase64=${INBOX_ARCHIVE_PRIVATE_KEY_BASE64:-}
+      - InboxArchive__HostKeySha256=${INBOX_ARCHIVE_HOST_KEY_SHA256:-}
+      - InboxArchive__RemoteDirectory=${INBOX_ARCHIVE_REMOTE_DIRECTORY:-/kickgateway-archive}
       # Twitch developer application: the /admin/twitch bot-account OAuth + Helix lookups. Empty = Twitch pages show "not configured".
       - Twitch__ClientId=${TWITCH_CLIENT_ID:-}
       - Twitch__ClientSecret=${TWITCH_CLIENT_SECRET:-}

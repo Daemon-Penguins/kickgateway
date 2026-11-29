@@ -99,6 +99,9 @@ builder.Services.AddHostedService<ChatProjectionService>();
 
 // === Inbox retention (old Received* rows; never ahead of the projector's checkpoints) ===
 builder.Services.Configure<InboxRetentionOptions>(builder.Configuration.GetSection(InboxRetentionOptions.SectionName));
+// Off-site copy of each inbox day (SFTP, gzip NDJSON) before the purge deletes it; off unless InboxArchive:Enabled.
+builder.Services.Configure<InboxArchiveOptions>(builder.Configuration.GetSection(InboxArchiveOptions.SectionName));
+builder.Services.AddSingleton<IInboxArchiveSink, SftpArchiveSink>();
 builder.Services.AddHostedService<InboxRetentionService>();
 
 // === Live-feed tap services ===

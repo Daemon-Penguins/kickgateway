@@ -17,6 +17,8 @@
     <PackageReference Include="MassTransit" Version="8.*" />
     <PackageReference Include="MassTransit.RabbitMQ" Version="8.*" />
     <PackageReference Include="MassTransit.EntityFrameworkCore" Version="8.*" />
+    <!-- SFTP upload of the inbox archive (InboxArchive). Pinned: a floating version broke other repos' builds. -->
+    <PackageReference Include="SSH.NET" Version="2026.0.1" />
   </ItemGroup>
 
   <ItemGroup>

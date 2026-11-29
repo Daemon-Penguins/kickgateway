@@ -51,7 +51,12 @@ cutoff is clamped to that inbox's checkpoint, and an inbox without a checkpoint 
 alone. The read model is **not** purged — `ChatMessages` / `ChatterEvents` keep their full
 history; only the raw payloads go. (They were 76 GB of a 126 GB database on 2026-11-27.)
 Deleted rows free space inside the data file, not on disk: the file stops growing; shrink
-it by hand (`DBCC SHRINKFILE`) only if the disk space itself is needed back.
+it by hand (`DBCC SHRINKFILE`) only if the disk space itself is needed back. Deletes scattered
+over the random clustered keys leave half-empty pages that a shrink cannot return: run
+`ALTER INDEX ALL ON <inbox> REORGANIZE WITH (LOB_COMPACTION = ON)` first (prod 2026-11-28:
+realtime 52 -> 16 GB). With `InboxArchive:Enabled` each day is copied to the NAS (gzip NDJSON
+over SFTP) before it is deleted and the purge stops at the last archived midnight - see
+`INBOX-ARCHIVE.md`.
 
 **Rebuild** (e.g. after a mapper fix): the projector can only replay what the inboxes still
 hold, i.e. the last `InboxRetention:Days`. Clearing the whole read model would **lose all
@@ -381,4 +386,5 @@ Profiles aggregate personal data about chatters (usernames, behaviour,
 messages). Access is admin- and key-gated and scoped per client app. The read
 model has no retention of its own: it mirrors the inboxes. For an erasure
 request, delete the person's rows from `ChatMessages`/`ChatterEvents` **and**
-the matching inbox rows. Otherwise a rebuild would bring them back.
+the matching inbox rows - and their lines in the NAS archive files, when the inbox
+archive is on (`INBOX-ARCHIVE.md`). Otherwise a rebuild would bring them back.
