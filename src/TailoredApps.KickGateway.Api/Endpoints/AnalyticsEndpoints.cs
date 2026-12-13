@@ -201,6 +201,27 @@ public static class AnalyticsEndpoints
                 : Json(reactions);
         });
 
+        // Minutes where chat ran far above its usual rate (mean + k * stddev, kickstatistics' rule), each with why / likely
+        // cause / events / speech around it. Default = the last 24 h; at most 7 days, because the grouped read touches every
+        // message of the window (covered index range, see HotspotQueries).
+        g.MapGet("/channels/{slug}/hotspots", async (string slug, string? from, string? to, int? bucket, double? k, int? limit, string? platform,
+            ClaimsPrincipal user, KickGatewayDbContext db, CancellationToken ct) =>
+        {
+            if (!TryPlatform(platform, required: true, out var p, out var perr)) return Bad(perr);
+            if (string.Equals(from?.Trim(), "all", StringComparison.OrdinalIgnoreCase)) return Bad($"'from=all' is not allowed here (max window {HotspotQueries.MaxSpan.TotalDays:0} days)");
+            if (!AnalyticsTime.TryResolveWindow(from, to, null, DateTime.UtcNow, out var window, out var err)) return Bad(err);
+            var start = window.From ?? window.To - HotspotQueries.DefaultLookBack;
+            if (window.To - start > HotspotQueries.MaxSpan) return Bad($"window too long (max {HotspotQueries.MaxSpan.TotalDays:0} days) - narrow from/to to one stream");
+
+            var scope = (await AnalyticsScope.ForUserAsync(user, db, ct)).WithPlatform(p);
+            var channel = Slug(slug);
+            if (!scope.Allows(channel)) return ChannelNotFound(channel);
+            return Json(await HotspotQueries.ListAsync(db, p!, channel, start, window.To,
+                Math.Clamp(bucket ?? HotspotQueries.DefaultBucketSeconds, HotspotQueries.MinBucketSeconds, HotspotQueries.MaxBucketSeconds),
+                Math.Clamp(k ?? Hotspots.DefaultK, 1, 5),
+                Math.Clamp(limit ?? HotspotQueries.DefaultLimit, 1, HotspotQueries.MaxLimit), ct));
+        });
+
         // One chronology of the channel: speech slices (LiveTranscripts), chatter events and chat messages merged by
         // stream time, oldest first, keyset-paged. Window = from/to, or 'at' with before/after seconds around a moment;
         // default = the last hour. Three bounded index seeks per page (see TimelineQueries) - never a join or a scan.

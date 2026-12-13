@@ -228,6 +228,25 @@ public sealed class ChatAnalyticsTools(GatewayClient gateway)
             Q(("from", from), ("to", to), ("at", at), ("before", beforeSeconds), ("after", afterSeconds), ("include", include),
               ("minConfidence", minConfidence), ("limit", limit ?? 100), ("cursor", cursor), ("platform", platform)), ct);
 
+    [McpServerTool(Name = "stream_hotspots", Title = "Hotspots: when chat exploded and why", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("The moments where chat ran far above its usual rate (a bucket with >= mean + k * stddev messages of the window's " +
+                 "active buckets) - the jump points of a stream. Each hotspot has its time, messages, chatters, 'ratio' to the mean, " +
+                 "'why' (top emote + words), a rule-based 'cause' (gifts, moderation, emote_wave, speech, chat), the events from 30 s " +
+                 "before it and the speech that ended 45-5 s before it (what viewers had just heard). Use it to find and type the " +
+                 "interesting moments, then stream_timeline at=<at> or speech_reactions to read them. Default window: the last 24 h; " +
+                 "at most 7 days (pass the stream's from/to for an older stream). Returns the top 'limit' hotspots by messages, oldest first.")]
+    public Task<string> StreamHotspots(
+        [Description(ChannelDoc)] string channel,
+        [Description(FromDoc + " Default: 24 h before 'to'; 'all' is not allowed.")] string? from = null,
+        [Description(ToDoc)] string? to = null,
+        [Description("Bucket size in seconds, 30-600 (default 60).")] int? bucketSeconds = null,
+        [Description("Standard deviations above the mean, 1-5 (default 2); lower = more hotspots.")] double? k = null,
+        [Description("Max hotspots, 1-25 (default 10).")] int? limit = null,
+        [Description(PlatformDoc)] string? platform = null,
+        CancellationToken ct = default) =>
+        gateway.GetAsync($"/api/analytics/channels/{Seg(channel)}/hotspots",
+            Q(("from", from), ("to", to), ("bucket", bucketSeconds), ("k", k), ("limit", limit), ("platform", platform)), ct);
+
     private static string Seg(string value) => Uri.EscapeDataString(value.Trim());
 
     private static Dictionary<string, object?> Q(params (string Name, object? Value)[] pairs) =>
