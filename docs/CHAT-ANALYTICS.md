@@ -202,6 +202,7 @@ message is a gap, and there is nothing to rebuild from.
 | `GET /channels/{slug}/transcripts?from&to&q&language&cursor&limit&segments` | slices overlapping the window, oldest first; `q` = substring match on the text; `language` = ISO-639-1 filter (e.g. `de`); keyset `cursor` (max `limit` 500); `segments=false` = text only (no per-segment timings) |
 | `GET /channels/{slug}/transcripts/at?at=<ISO-8601>&tolerance=20&segments` | what was being said at that moment (+/- tolerance seconds), e.g. pass a chat message's `createdAt` |
 | `GET /channels/{slug}/transcripts/{id}/reactions?lagMin=5&lagMax=45&limit=100` | what chat wrote right after one slice: the slice with its `previous`/`next`, the messages in `[endedAt+lagMin, endedAt+lagMax)` oldest first (each with `secondsAfterEnd`), and `stats` — messages, chatters, per minute vs the 60 s before the slice started (`baseline…`, `ratio`), `firstReply`. `stats` count the whole window even when `limit` truncates the list |
+| `GET /channels/{slug}/hotspots?from&to&bucket=60&k=2&limit=10` | minutes where chat ran far above its usual rate: a bucket is hot when its message count is >= `mean + k * stddev` of the window's active buckets (the kickstatistics rule). The top `limit` hotspots by messages, oldest first, each with `messages`, `chatters`, `ratio` to the mean, `why` (top emote + words), `cause` (rule-based: `gifts`, `moderation`, `emote_wave`, `speech`, `chat`), `events` from 30 s before the bucket to its end and `speech` that ended 45-5 s before it. Default window = last 24 h, max 7 days (`from=all` rejected) |
 | `GET /channels/{slug}/timeline?from&to&at&before&after&include&minConfidence&cursor&limit` | speech + events + chat of the channel in one chronology (below) |
 
 Coverage, so a model knows whether speech exists before it concludes "the streamer never said
@@ -262,7 +263,8 @@ is exact. Like every analytics query it runs READ UNCOMMITTED and never touches 
 `interaction_graph`, `find_chatters`, `chatter_profile`,
 `chatter_relationship`, `search_messages`, `message_context`, and for channels
 with live transcripts `search_transcripts`, `transcript_at`, `speech_reactions`
-(the chat that followed one sentence, with its rate against the minute before)
+(the chat that followed one sentence, with its rate against the minute before),
+`stream_hotspots` (when chat exploded, why, and what happened around it)
 and `stream_timeline` (speech + events + chat in one chronology). The transcript
 tools default to `segments=false` (text only) to keep responses small.
 
