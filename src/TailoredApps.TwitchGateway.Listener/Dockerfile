@@ -16,7 +16,10 @@ COPY src/TailoredApps.TwitchGateway.Contracts/    src/TailoredApps.TwitchGateway
 COPY src/TailoredApps.KickGateway.Data/           src/TailoredApps.KickGateway.Data/
 COPY src/TailoredApps.KickGateway.ServiceDefaults/ src/TailoredApps.KickGateway.ServiceDefaults/
 COPY src/TailoredApps.TwitchGateway.Listener/     src/TailoredApps.TwitchGateway.Listener/
-RUN dotnet publish src/TailoredApps.TwitchGateway.Listener/TailoredApps.TwitchGateway.Listener.csproj \
+# Release of the build (image tag + commit), passed by the publish workflow.
+# Only as InformationalVersion: MSBuild would read VERSION as the package version and reject it.
+ARG VERSION=1.0.0
+RUN env -u VERSION InformationalVersion="$VERSION" dotnet publish src/TailoredApps.TwitchGateway.Listener/TailoredApps.TwitchGateway.Listener.csproj \
     -c Release -o /app/publish /p:UseAppHost=false
 
 # aspnet (not runtime) base - ServiceDefaults references Microsoft.AspNetCore.App.

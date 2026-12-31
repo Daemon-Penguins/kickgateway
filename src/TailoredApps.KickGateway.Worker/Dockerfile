@@ -11,7 +11,10 @@ RUN dotnet restore src/TailoredApps.KickGateway.Worker/TailoredApps.KickGateway.
 COPY src/TailoredApps.KickGateway.Contracts/  src/TailoredApps.KickGateway.Contracts/
 COPY src/TailoredApps.KickGateway.ServiceDefaults/ src/TailoredApps.KickGateway.ServiceDefaults/
 COPY src/TailoredApps.KickGateway.Worker/     src/TailoredApps.KickGateway.Worker/
-RUN dotnet publish src/TailoredApps.KickGateway.Worker/TailoredApps.KickGateway.Worker.csproj \
+# Release of the build (image tag + commit), passed by the publish workflow.
+# Only as InformationalVersion: MSBuild would read VERSION as the package version and reject it.
+ARG VERSION=1.0.0
+RUN env -u VERSION InformationalVersion="$VERSION" dotnet publish src/TailoredApps.KickGateway.Worker/TailoredApps.KickGateway.Worker.csproj \
     -c Release -o /app/publish /p:UseAppHost=false
 
 # aspnet (not runtime) base — ServiceDefaults references Microsoft.AspNetCore.App
