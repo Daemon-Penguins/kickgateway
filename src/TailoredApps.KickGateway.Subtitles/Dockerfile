@@ -13,7 +13,10 @@ RUN dotnet restore src/TailoredApps.KickGateway.Subtitles/TailoredApps.KickGatew
 COPY src/TailoredApps.KickGateway.Contracts/      src/TailoredApps.KickGateway.Contracts/
 COPY src/TailoredApps.KickGateway.ServiceDefaults/ src/TailoredApps.KickGateway.ServiceDefaults/
 COPY src/TailoredApps.KickGateway.Subtitles/       src/TailoredApps.KickGateway.Subtitles/
-RUN dotnet publish src/TailoredApps.KickGateway.Subtitles/TailoredApps.KickGateway.Subtitles.csproj \
+# Release of the build (image tag + commit), passed by the publish workflow.
+# Only as InformationalVersion: MSBuild would read VERSION as the package version and reject it.
+ARG VERSION=1.0.0
+RUN env -u VERSION InformationalVersion="$VERSION" dotnet publish src/TailoredApps.KickGateway.Subtitles/TailoredApps.KickGateway.Subtitles.csproj \
     -c Release -o /app/publish /p:UseAppHost=false
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime

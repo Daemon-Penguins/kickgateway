@@ -14,159 +14,41 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  # Docker Hub namespace is read from a repo variable so forks can substitute
-  # their own. Set `DOCKERHUB_NAMESPACE` under repo Variables (not Secrets —
-  # it's not sensitive but it does identify the owner).
-  API_IMAGE: ${{ vars.DOCKERHUB_NAMESPACE }}/kickgateway-api
-  WORKER_IMAGE: ${{ vars.DOCKERHUB_NAMESPACE }}/kickgateway-worker
-  REALTIME_IMAGE: ${{ vars.DOCKERHUB_NAMESPACE }}/kickgateway-realtime
-  CLIPS_FETCHER_IMAGE: ${{ vars.DOCKERHUB_NAMESPACE }}/kickgateway-clips-fetcher
-  MCP_IMAGE: ${{ vars.DOCKERHUB_NAMESPACE }}/kickgateway-mcp
-  TRANSCRIBER_IMAGE: ${{ vars.DOCKERHUB_NAMESPACE }}/kickgateway-transcriber
-  SUBTITLES_IMAGE: ${{ vars.DOCKERHUB_NAMESPACE }}/kickgateway-subtitles
-  TRANSLATOR_IMAGE: ${{ vars.DOCKERHUB_NAMESPACE }}/kickgateway-translator
-  TWITCH_LISTENER_IMAGE: ${{ vars.DOCKERHUB_NAMESPACE }}/kickgateway-twitch-listener
-  TWITCH_CAPTURE_IMAGE: ${{ vars.DOCKERHUB_NAMESPACE }}/kickgateway-twitch-capture
-
 jobs:
   build-and-push:
-    name: 🐳 Build & Push Images
+    name: 🐳 ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - { name: api, context: ., dockerfile: src/TailoredApps.KickGateway.Api/Dockerfile }
+          - { name: worker, context: ., dockerfile: src/TailoredApps.KickGateway.Worker/Dockerfile }
+          - { name: realtime, context: ., dockerfile: src/TailoredApps.KickGateway.Realtime/Dockerfile }
+          - { name: mcp, context: ., dockerfile: src/TailoredApps.KickGateway.Mcp/Dockerfile }
+          - { name: subtitles, context: ., dockerfile: src/TailoredApps.KickGateway.Subtitles/Dockerfile }
+          - { name: translator, context: ., dockerfile: src/TailoredApps.KickGateway.Subscribers.Translator/Dockerfile }
+          - { name: transcriber, context: ., dockerfile: src/TailoredApps.KickGateway.Subscribers.Transcriber/Dockerfile }
+          - { name: twitch-listener, context: ., dockerfile: src/TailoredApps.TwitchGateway.Listener/Dockerfile }
+          - { name: twitch-capture, context: ., dockerfile: src/TailoredApps.TwitchGateway.Capture/Dockerfile }
+          - { name: clips-fetcher, context: docker/clips-fetcher, dockerfile: docker/clips-fetcher/Dockerfile }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Log in to Docker Hub
-        uses: docker/login-action@v3
+      - uses: tailored-apps/actions/publish-image@v1
         with:
+          # Repository variable (not a secret), so that a fork can use its own namespace.
+          image: ${{ vars.DOCKERHUB_NAMESPACE }}/kickgateway-${{ matrix.name }}
           username: ${{ secrets.DOCKERHUB_USER }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      - name: Build & push API image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: src/TailoredApps.KickGateway.Api/Dockerfile
-          push: true
           tags: |
-            ${{ env.API_IMAGE }}:latest
-            ${{ env.API_IMAGE }}:${{ github.sha }}
+            latest
+            ${{ github.sha }}
+          context: ${{ matrix.context }}
+          dockerfile: ${{ matrix.dockerfile }}
           build-args: |
             BUILD_SHA=${{ github.sha }}
-          cache-from: type=gha,scope=api
-          cache-to: type=gha,scope=api,mode=max
-
-      - name: Build & push Worker image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: src/TailoredApps.KickGateway.Worker/Dockerfile
-          push: true
-          tags: |
-            ${{ env.WORKER_IMAGE }}:latest
-            ${{ env.WORKER_IMAGE }}:${{ github.sha }}
-          cache-from: type=gha,scope=worker
-          cache-to: type=gha,scope=worker,mode=max
-
-      - name: Build & push Realtime image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: src/TailoredApps.KickGateway.Realtime/Dockerfile
-          push: true
-          tags: |
-            ${{ env.REALTIME_IMAGE }}:latest
-            ${{ env.REALTIME_IMAGE }}:${{ github.sha }}
-          cache-from: type=gha,scope=realtime
-          cache-to: type=gha,scope=realtime,mode=max
-
-      - name: Build & push MCP image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: src/TailoredApps.KickGateway.Mcp/Dockerfile
-          push: true
-          tags: |
-            ${{ env.MCP_IMAGE }}:latest
-            ${{ env.MCP_IMAGE }}:${{ github.sha }}
-          cache-from: type=gha,scope=mcp
-          cache-to: type=gha,scope=mcp,mode=max
-
-      - name: Build & push Subtitles image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: src/TailoredApps.KickGateway.Subtitles/Dockerfile
-          push: true
-          tags: |
-            ${{ env.SUBTITLES_IMAGE }}:latest
-            ${{ env.SUBTITLES_IMAGE }}:${{ github.sha }}
-          cache-from: type=gha,scope=subtitles
-          cache-to: type=gha,scope=subtitles,mode=max
-
-      - name: Build & push Translator image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: src/TailoredApps.KickGateway.Subscribers.Translator/Dockerfile
-          push: true
-          tags: |
-            ${{ env.TRANSLATOR_IMAGE }}:latest
-            ${{ env.TRANSLATOR_IMAGE }}:${{ github.sha }}
-          cache-from: type=gha,scope=translator
-          cache-to: type=gha,scope=translator,mode=max
-
-      - name: Build & push Transcriber image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: src/TailoredApps.KickGateway.Subscribers.Transcriber/Dockerfile
-          push: true
-          tags: |
-            ${{ env.TRANSCRIBER_IMAGE }}:latest
-            ${{ env.TRANSCRIBER_IMAGE }}:${{ github.sha }}
-          cache-from: type=gha,scope=transcriber
-          cache-to: type=gha,scope=transcriber,mode=max
-
-      - name: Build & push Twitch listener image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: src/TailoredApps.TwitchGateway.Listener/Dockerfile
-          push: true
-          tags: |
-            ${{ env.TWITCH_LISTENER_IMAGE }}:latest
-            ${{ env.TWITCH_LISTENER_IMAGE }}:${{ github.sha }}
-          cache-from: type=gha,scope=twitch-listener
-          cache-to: type=gha,scope=twitch-listener,mode=max
-
-      - name: Build & push Twitch capture image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: src/TailoredApps.TwitchGateway.Capture/Dockerfile
-          push: true
-          tags: |
-            ${{ env.TWITCH_CAPTURE_IMAGE }}:latest
-            ${{ env.TWITCH_CAPTURE_IMAGE }}:${{ github.sha }}
-          cache-from: type=gha,scope=twitch-capture
-          cache-to: type=gha,scope=twitch-capture,mode=max
-
-      - name: Build & push clips-fetcher image
-        uses: docker/build-push-action@v6
-        with:
-          context: docker/clips-fetcher
-          file: docker/clips-fetcher/Dockerfile
-          push: true
-          tags: |
-            ${{ env.CLIPS_FETCHER_IMAGE }}:latest
-            ${{ env.CLIPS_FETCHER_IMAGE }}:${{ github.sha }}
-          cache-from: type=gha,scope=clips-fetcher
-          cache-to: type=gha,scope=clips-fetcher,mode=max
+          cache: 'true'
 
   deploy:
     name: 🖥️ Deploy to VPS
